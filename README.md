@@ -1,61 +1,71 @@
 # bip39-word-finder
 
-Recovers the single missing word from an otherwise complete BIP-39 mnemonic. Tests every possible position and every possible word, filters by checksum locally, then derives addresses and checks on-chain balances only for the candidates that pass.
+recovers the single missing word from an otherwise complete BIP-39 mnemonic.
 
-Supports phrase lengths: **12 / 15 / 18 / 21 / 24 words**, one missing.
+works on 12, 15, 18, 21, and 24-word phrases with one word missing. tries
+every possible word at every possible position, filters by checksum locally,
+then only hits the network for candidates that actually pass.
 
-Supported chains: Terra Classic (LUNC), Cosmos Hub (ATOM), Osmosis (OSMO), Ethereum, Polygon, Arbitrum, Optimism, Base, BNB Smart Chain, Avalanche C-Chain.
-
----
-
-## How it works
-
-BIP-39 bakes a checksum into the last word of every seed phrase. For a 24-word phrase, the last 8 bits of the 264-bit word sequence must match the first byte of `SHA256(entropy)`. That constraint eliminates ~255 out of every 256 candidates before any network call happens.
-
-The search loop:
-
-1. **Enumerate** — for each of the N positions, try all 2,048 BIP-39 English words.
-2. **Checksum gate** — recompute the BIP-39 checksum in pure Python. Reject anything that doesn't pass. Roughly 8–16 candidates survive out of 49,152 for a 24-word phrase.
-3. **Address derivation** — for survivors only, derive the wallet address offline using standard BIP-44 paths (`m/44'/coin'/0'/0/0`). The seed words never leave the machine.
-4. **Balance check** — query the chain's public REST/RPC endpoint for each derived address. EVM chains are queried in parallel using `ThreadPoolExecutor`.
+**supported chains:** Terra Classic (LUNC), Cosmos Hub (ATOM), Osmosis (OSMO),
+Ethereum, Polygon, Arbitrum, Optimism, Base, BNB Smart Chain, Avalanche C-Chain.
 
 ---
 
-## Files
+## how it works
 
-| File | Purpose |
-|------|---------|
-| `recover.py` | **Main tool.** Interactive — prompts for phrase length, chain(s), and known words. |
-| `recover_lunc.py` | Original LUNC-only script with hardcoded known words. Kept for reference. |
-| `recover_evm.py` | EVM-only script with hardcoded known words. Superseded by `recover.py`. |
+BIP-39 bakes a checksum into the last word of every seed phrase. for a 24-word
+phrase, the last 8 bits of the 264-bit word sequence have to match the first
+byte of `SHA256(entropy)`. that kills ~255 out of every 256 candidates before
+any network call happens.
 
-`recover.py` is the one you want.
+the loop:
+
+1. **enumerate** — for each of the N positions, try all 2,048 BIP-39 words
+2. **checksum gate** — recompute the BIP-39 checksum in pure Python. anything
+   that doesn't pass gets dropped. for a 24-word phrase, about 8–16 survive
+   out of 49,152 total candidates
+3. **derive** — for the survivors, derive the wallet address offline using
+   standard BIP-44 paths. the words never leave the machine
+4. **balance check** — query the chain's public REST/RPC for each derived
+   address. EVM chains are checked in parallel via `ThreadPoolExecutor`
 
 ---
 
-## Setup
+## files
+
+| file | what it does |
+|------|-------------|
+| `recover.py` | the main tool — interactive, prompts for everything |
+| `recover_lunc.py` | original LUNC-only script with hardcoded words, kept for reference |
+| `recover_evm.py` | EVM-only version with hardcoded words, superseded by `recover.py` |
+
+use `recover.py`.
+
+---
+
+## setup
 
 ```bash
 pip install bip_utils requests
 ```
 
-Python 3.10+ (uses the `list[str]` annotation syntax).
+Python 3.10+.
 
 ---
 
-## Usage
+## usage
 
 ```bash
 python recover.py
 ```
 
-You'll be prompted for:
+it'll ask for:
+- phrase length (12/15/18/21/24)
+- which chain(s) to check — single chain, "All EVM", or "Everything"
+- your known words in order, space-separated
 
-- **Phrase length** — how many words the full phrase should have (12/15/18/21/24)
-- **Chain(s)** — select one or more by number; "All EVM" and "Everything" shortcuts are available
-- **Known words** — the N-1 words you have, space-separated, in order
-
-The tool inserts the missing word at every position and prints each checksum-valid combination with its derived address(es) and balance. At the end it prints a full summary table.
+then it works through every position, prints each checksum-valid combo with its
+derived address and balance, and gives a summary table at the end:
 
 ```
 ╔══════════════════════════════════════════════════════════╗
@@ -74,15 +84,20 @@ Position  1/24...
 
 ---
 
-## Privacy
+## privacy
 
-The seed phrase is never serialized to disk or sent over the network. Only the derived wallet address is used in API calls. If you're still uncomfortable running this on a networked machine, disable balance checks and run the checksum loop air-gapped — the checksum filter alone is usually enough to narrow it down to a handful of candidates you can check manually.
+the seed phrase is never written to disk or sent over the network. only the
+derived wallet address goes out in API calls. if you're not comfortable running
+it on a networked machine, you can disable balance checks and run the checksum
+loop air-gapped — the checksum filter alone usually narrows it down to a handful
+of candidates you can check manually.
 
 ---
 
-## Notes
+## a few other things
 
-- The BIP-39 English wordlist is embedded directly in each script — no external file dependency.
-- EVM chains all share the same derived address (`m/44'/60'/0'/0/0`), so they're checked in one derivation pass.
-- Cosmos chains that use a different bech32 prefix than `cosmos` (e.g. Osmosis's `osmo`) re-encode the public key hash using the correct prefix.
-- Rate limiting: a short sleep between API calls is built in for the single-chain scripts. The unified `recover.py` uses parallel requests instead.
+- the BIP-39 wordlist is embedded directly in each script, no external file needed
+- EVM chains all derive to the same address (`m/44'/60'/0'/0/0`), so they're
+  done in one pass
+- Cosmos chains with a different bech32 prefix (e.g. Osmosis uses `osmo`) get
+  re-encoded from the same public key hash
